@@ -8,6 +8,6 @@ export default defineConfig({
     allowedHosts: true,
     host: '0.0.0.0',
     port: 3000,
-    open: true
+    open: process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
   }
 })
