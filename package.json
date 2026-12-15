@@ -8,9 +8,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "vue": "^3.3.4",
-    "element-plus": "^2.4.2",
-    "html2canvas": "^1.4.1"
+    "@fontsource-variable/geist": "^5.2.8",
+    "@lucide/vue": "^1.91.0",
+    "html-to-image": "^1.11.13",
+    "vue": "^3.3.4"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^4.4.0",
