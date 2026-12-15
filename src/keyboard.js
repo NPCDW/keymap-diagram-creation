@@ -41,8 +41,64 @@ export const keyboardLayout = [
   ]
 ]
 
-const labels = new Map(keyboardLayout.flat().map(({ code, label }) => [code, label]))
-export const keyLabel = code => labels.get(code) || code
+const keysByCode = new Map(keyboardLayout.flat().map(key => [key.code, key]))
+export const keyLabel = code => keysByCode.get(code)?.label || code
+
+// Leave room for the key legend and up to two lines of text on the original cap.
+export const fitsKeycap = (code, description) => description.length <= 7 * (keysByCode.get(code)?.width ?? 2)
+
+function rowBubbles(keys, bindings, arrows) {
+  const bubbles = []
+  let end = 0
+  for (const { code, gap, width } of keys) {
+    const start = end + gap
+    end = start + width
+    const entries = bindings[code]?.notes
+    if (!entries?.length) continue
+
+    // The indicator panel fits two columns of two short arrow commands each.
+    if (code.startsWith('Arrow') && arrows.length < 2 && entries.length <= 2 &&
+        entries.every(entry => entry.short && entry.description.length <= 6)) {
+      arrows.push({ code, entries })
+      continue
+    }
+    bubbles.push({ code, entries, start, end, center: start + width / 2 })
+  }
+
+  // Borrow empty space beside a key, keeping the pointer on its center.
+  for (const [i, bubble] of bubbles.entries()) {
+    const long = bubble.entries.some(entry => !entry.short || entry.description.length > 14)
+    const padding = long ? 1 : bubble.code.startsWith('Digit') ? 0 : 0.5
+    bubble.start = Math.max(bubbles[i - 1]?.end ?? 0, bubble.start - padding)
+    bubble.end = Math.min(bubbles[i + 1]?.start ?? 18.5, bubble.end + padding)
+  }
+  return bubbles
+}
+
+export function layoutForBindings(bindings) {
+  const rows = keyboardLayout.map(keys => ({ keys, bubbles: [] }))
+  const arrows = []
+  if (!bindings) return { rows, arrows }
+
+  // Physical keyboards can also record keys outside the TKL layout, such as Numpad1.
+  const extra = Object.keys(bindings).filter(code => !keysByCode.has(code)).map(code => key(code, code, 2))
+  for (let i = 0; i < extra.length; i += 9) {
+    rows.push({ keys: extra.slice(i, i + 9), bubbles: [] })
+  }
+
+  for (const [i, row] of rows.entries()) {
+    const above = rows[i - 1]?.bubbles
+    for (const bubble of rowBubbles(row.keys, bindings, arrows)) {
+      // Adjacent rows can share an existing band when their bubbles don't overlap.
+      if (above?.length && above.every(other => other.end <= bubble.start || other.start >= bubble.end)) {
+        above.push({ ...bubble, pointDown: true })
+      } else {
+        row.bubbles.push(bubble)
+      }
+    }
+  }
+  return { rows, arrows }
+}
 
 const modifierOrder = ['Ctrl', 'Shift', 'Alt', 'Win']
 export const isModifier = code => modifierOrder.includes(keyLabel(code))

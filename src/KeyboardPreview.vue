@@ -1,48 +1,52 @@
 <template>
   <div class="board-wrap" aria-label="87 键键盘">
-    <div class="board" :class="{ recording }">
-      <div v-for="(row, index) in keyboardLayout" :key="index" class="keyboard-row">
-        <button
-          v-for="key in row"
-          :id="print ? undefined : `key-${key.code}`"
-          :key="key.code"
-          type="button"
-          :style="{ '--units': key.width, '--gap': key.gap, '--mobile-order': mobileOrder.get(key.code) }"
-          class="key"
-          :class="{
-            accent: ['Escape', 'Enter'].includes(key.code) || key.code.startsWith('Arrow'),
-            letter: key.code.startsWith('Key'),
-            modifier: key.width > 1 && !key.symbol,
-            marked: bindings[key.code],
-            selected: selected.includes(key.code),
-            down: down.includes(key.code)
-          }"
-          :aria-label="key.label"
-          :aria-pressed="selected.includes(key.code)"
-          :aria-description="bindings[key.code]?.title"
-          @click="$emit('select', key.code)"
-        >
-          <span class="keycap">
-            <span class="face">
-              <span v-if="key.code === 'Space'" class="slashes" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span v-else-if="key.code.startsWith('Meta')" class="windows-logo"></span>
-              <component :is="icons[key.code]" v-else-if="icons[key.code]" class="key-icon" />
-              <template v-else>
-                <span v-if="key.symbol && !bindings[key.code]" class="symbol">{{ key.symbol }}</span>
-                <span class="key-label">{{ key.label }}<CornerDownLeft v-if="key.code === 'Enter'" /></span>
-              </template>
-              <span v-if="bindings[key.code]" class="mapping">{{ bindings[key.code].label }}</span>
+    <div class="board" :class="{ recording, detailed }">
+      <template v-for="(row, index) in layout.rows" :key="index">
+        <div class="keyboard-row" :class="{ extra: index >= keyboardLayout.length }">
+          <button
+            v-for="key in row.keys"
+            :id="print ? undefined : `key-${key.code}`"
+            :key="key.code"
+            type="button"
+            :style="{ '--units': key.width, '--gap': key.gap, '--mobile-order': mobileOrder.get(key.code) }"
+            class="key"
+            :class="{
+              accent: ['Escape', 'Enter'].includes(key.code) || key.code.startsWith('Arrow'),
+              letter: key.code.startsWith('Key'),
+              modifier: key.width > 1 && !key.symbol,
+              marked: bindings[key.code],
+              selected: selected.includes(key.code),
+              down: down.includes(key.code)
+            }"
+            :aria-label="key.label"
+            :aria-pressed="selected.includes(key.code)"
+            :aria-description="bindings[key.code]?.title"
+            @click="$emit('select', key.code)"
+          >
+            <span class="keycap">
+              <span class="face">
+                <span v-if="key.code === 'Space'" class="slashes" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span v-else-if="key.code.startsWith('Meta')" class="windows-logo"></span>
+                <component :is="icons[key.code]" v-else-if="icons[key.code]" class="key-icon" />
+                <template v-else>
+                  <span v-if="key.symbol && !bindings[key.code]" class="symbol">{{ key.symbol }}</span>
+                  <span class="key-label">{{ key.label }}<CornerDownLeft v-if="key.code === 'Enter'" /></span>
+                </template>
+                <span v-if="bindings[key.code]?.label" class="mapping">{{ bindings[key.code].label }}</span>
+              </span>
             </span>
-          </span>
-          <span v-if="!print && bindings[key.code]" class="key-info">{{ bindings[key.code].title }}</span>
-        </button>
-        <div v-if="index === 3" class="indicator-panel" aria-hidden="true">
-          <div class="indicator-lights"><i></i><i></i><i></i></div>
-          <div class="display">
-            <i v-for="(height, i) in levels" :key="i" :style="{ height: `${height}%`, animationDelay: `-${i * 0.21}s` }"></i>
+            <span v-if="!print && !detailed && bindings[key.code]" class="key-info">{{ bindings[key.code].title }}</span>
+          </button>
+          <ShortcutBubbles v-if="index === 3 && layout.arrows.length" :bubbles="layout.arrows" panel />
+          <div v-else-if="index === 3" class="indicator-panel" aria-hidden="true">
+            <div class="indicator-lights"><i></i><i></i><i></i></div>
+            <div class="display">
+              <i v-for="(height, i) in levels" :key="i" :style="{ height: `${height}%`, animationDelay: `-${i * 0.21}s` }"></i>
+            </div>
           </div>
         </div>
-      </div>
+        <ShortcutBubbles v-if="row.bubbles.length" :bubbles="row.bubbles" />
+      </template>
     </div>
   </div>
 </template>
@@ -50,10 +54,12 @@
 <script setup>
 import { computed } from 'vue'
 import { ArrowUp, ArrowRight, ArrowDown, ArrowLeft, CornerDownLeft, Menu } from '@lucide/vue'
-import { keyboardLayout, keyLabel } from './keyboard'
+import { fitsKeycap, keyboardLayout, keyLabel, layoutForBindings } from './keyboard'
+import ShortcutBubbles from './ShortcutBubbles.vue'
 
 const props = defineProps({
   shortcuts: { type: Array, required: true },
+  detailed: Boolean,
   recording: Boolean,
   selected: { type: Array, default: () => [] },
   down: { type: Array, default: () => [] },
@@ -78,22 +84,29 @@ const levels = [8, 12, 10, 18, 29, 44, 24, 16, 34, 65, 82, 52, 34, 22, 44, 58, 2
 const modifierIcons = { Ctrl: '⌃', Shift: '⇧', Alt: '⎇', Win: '⊞' }
 
 const bindings = computed(() => {
-  const result = {}
-  for (const shortcut of props.shortcuts) {
-    const key = shortcut.keys.at(-1)
-    const title = `${shortcut.keys.map(keyLabel).join(' + ')} · ${shortcut.description}`
-    if (!result[key]) {
-      const modifiers = shortcut.keys.slice(0, -1).map(code => modifierIcons[keyLabel(code)]).join('')
-      result[key] = { label: modifiers + shortcut.description, title, count: 1 }
+  const result = Object.create(null)
+  for (const { id, keys, description } of props.shortcuts) {
+    const code = keys.at(-1)
+    const names = keys.map(keyLabel)
+    const chord = names.join(' + ')
+    const title = `${chord} · ${description}`
+    result[code] ??= { notes: [], title: '', count: 0 }
+    const binding = result[code]
+    binding.title += binding.count ? `\n${title}` : title
+    binding.count++
+    if (!props.detailed) {
+      binding.label = binding.count > 1
+        ? `${binding.count} 组`
+        : names.slice(0, -1).map(name => modifierIcons[name]).join('') + description
+    } else if (keys.length === 1 && fitsKeycap(code, description)) {
+      binding.label = description
     } else {
-      const binding = result[key]
-      binding.title += `\n${title}`
-      binding.count += 1
-      binding.label = `${binding.count} 组`
+      binding.notes.push({ id, chord, description, short: keys.length === 2 && names[1].length === 1 })
     }
   }
   return result
 })
+const layout = computed(() => layoutForBindings(props.detailed ? bindings.value : null))
 </script>
 
 <style scoped>
@@ -194,6 +207,13 @@ const bindings = computed(() => {
   gap: 0.73cqw;
 }
 
+.extra .key-label {
+  max-width: 100%;
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .key-label svg, .key-icon {
   width: 1.6cqw;
   height: 1.6cqw;
@@ -282,6 +302,16 @@ const bindings = computed(() => {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+.detailed .mapping {
+  max-width: calc(100% - 0.1cqw);
+  font-size: 0.865cqw;
+  letter-spacing: -0.03em;
+  text-rendering: geometricPrecision;
+  text-wrap: balance;
+}
+
+.detailed .key.marked:not(.accent, .selected) .mapping { color: #f0f1f3; }
 
 .key-info {
   display: none;
@@ -384,6 +414,8 @@ const bindings = computed(() => {
   }
   .recording .keyboard-row { display: contents; }
   .recording .indicator-panel, .recording .mapping, .recording .key-label svg { display: none; }
+  .recording .bubbles { display: none; }
+  .recording .extra .key { order: 100; grid-column: span 2; }
   .recording .key {
     width: auto;
     margin: 0;

@@ -24,8 +24,12 @@
     <main>
       <section class="stage" :class="{ expanded }" aria-label="键盘预览">
         <div class="container">
-          <div class="toolbar">
+          <div class="toolbar preview-toolbar">
             <h2><Keyboard />键盘预览<span class="layout-tag">87 键 · TKL</span></h2>
+            <div class="view-switch" role="group" aria-label="预览与导出样式">
+              <button :aria-pressed="!keyboardOnly" @click="keyboardOnly = false">键盘 + 列表</button>
+              <button :aria-pressed="keyboardOnly" @click="keyboardOnly = true">键帽直显</button>
+            </div>
             <div class="controls">
               <div class="colors" role="group" aria-label="键盘配色">
                 <button v-for="item in themes" :key="item.color" :style="{ '--swatch': item.color }"
@@ -65,7 +69,8 @@
           </section>
 
           <div class="stage-board">
-            <KeyboardPreview :shortcuts="shortcuts" :recording="recording && !naming" :selected="selected" :down="downKeys" @select="clickKey" />
+            <KeyboardPreview :shortcuts="shortcuts" :detailed="keyboardOnly" :recording="recording && !naming"
+              :selected="selected" :down="downKeys" @select="clickKey" />
           </div>
           <p class="hint"><MousePointerClick />{{ hint }}</p>
         </div>
@@ -136,7 +141,7 @@
         <h3>查看和整理</h3>
         <p>键帽显示简短描述，悬停可查看完整组合。列表支持搜索、排序和编辑。清空搜索并取消排序后可拖动行调整顺序。</p>
         <h3>保存和导出</h3>
-        <p>快捷键自动保存在当前浏览器。导出的 PNG 包含完整键盘和快捷键列表，使用当前配色。</p>
+        <p>快捷键自动保存在当前浏览器。导出的 PNG 使用当前样式和配色。「键盘 + 列表」附带完整列表。「键帽直显」只导出键盘，单键操作标在键帽上，组合键显示在气泡里。</p>
       </article>
     </dialog>
     <dialog ref="resetDialog" aria-label="重置快捷键">
@@ -153,8 +158,8 @@
 
     <div v-if="exporting" class="export-wrap" aria-hidden="true" inert>
       <div ref="poster" class="poster">
-        <KeyboardPreview :shortcuts="exportRows" print />
-        <section v-if="exportRows.length" class="poster-list">
+        <KeyboardPreview :shortcuts="exportRows" :detailed="exportKeyboardOnly" print />
+        <section v-if="!exportKeyboardOnly && exportRows.length" class="poster-list">
           <div v-for="row in exportRows" :key="row.id">
             <div class="chord"><template v-for="(code, i) in row.keys" :key="code">
               <Plus v-if="i" /><kbd>{{ keyLabel(code) }}</kbd>
@@ -218,6 +223,7 @@ watch(shortcuts, rows => {
 
 const help = ref(null)
 const resetDialog = ref(null)
+const keyboardOnly = ref(false)
 const expanded = ref(false)
 const recording = ref(false)
 const recorder = ref(null)
@@ -406,10 +412,13 @@ function resetAllData() {
 // Render a fixed-width copy so phone and desktop exports include the entire layout.
 const exporting = ref(false)
 const exportRows = ref([])
+const exportKeyboardOnly = ref(false)
 const poster = ref(null)
 async function exportImage() {
   exporting.value = true
-  exportRows.value = sortedRows.value.map(row => ({ ...row }))
+  exportKeyboardOnly.value = keyboardOnly.value
+  const rows = keyboardOnly.value ? shortcuts.value : sortedRows.value
+  exportRows.value = rows.map(row => ({ ...row }))
   try {
     await nextTick()
     await document.fonts.ready
